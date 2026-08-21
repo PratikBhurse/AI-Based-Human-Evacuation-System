@@ -19,8 +19,7 @@ export default function LoginPage() {
     }
   }, [router])
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
+  function handleSubmit() {
     setError("")
 
     if (!name.trim()) return setError("Please enter your name.")
@@ -35,26 +34,14 @@ export default function LoginPage() {
       mobile,
       email: email || undefined,
     }
-    
-    // Attempt to register with the main Admin Security Dashboard
+
     try {
-      const MAIN_SERVER_URL = process.env.NEXT_PUBLIC_ADMIN_URL || (typeof window !== "undefined" ? `http://${window.location.hostname}:3000` : "http://localhost:3000")
-      
-      const res = await fetch(`${MAIN_SERVER_URL}/api/users/trapped`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(user)
-      })
-
-      if (!res.ok) {
-        throw new Error("Failed to register with central server.")
-      }
-
+      // Save before any network work; mobile browsers can then continue offline.
       localStorage.setItem("evacUser", JSON.stringify(user))
-      router.push("/dashboard")
-    } catch (err: any) {
-      setError(err.message || "Network error while connecting to security server.")
+      window.location.assign("/dashboard")
+    } catch {
       setLoading(false)
+      setError("This browser could not save your registration. Please allow site storage and try again.")
     }
   }
 
@@ -71,7 +58,7 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-red-100">Please register to receive emergency guidance</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-6">
+        <form onSubmit={(event) => event.preventDefault()} className="flex flex-col gap-4 p-6">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Full Name *</label>
             <input
@@ -110,13 +97,14 @@ export default function LoginPage() {
           {error && <div className="rounded border-l-4 border-red-500 bg-red-50 p-2 text-xs font-medium text-red-700">{error}</div>}
 
           <button
-            type="submit"
+            type="button"
+            onClick={handleSubmit}
             disabled={loading}
             className="mt-4 w-full rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white shadow-md transition-transform active:scale-95 disabled:bg-red-400"
           >
             {loading ? "Connecting..." : "Register & Enable Tracking"}
           </button>
-          
+
           <p className="mt-2 text-center text-xs text-gray-400">
             By registering, you allow background location sharing with the security desk during emergencies.
           </p>

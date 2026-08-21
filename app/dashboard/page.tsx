@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { ShieldAlert, Navigation, SignalHigh, CheckCircle, Phone } from "lucide-react"
+import { ShieldAlert, Navigation, SignalHigh, CheckCircle, Phone, BellRing, Route } from "lucide-react"
 
 const DIRECTION_ICONS: Record<string, string> = {
   left: "⬅️",
@@ -15,9 +15,14 @@ export default function Dashboard() {
   const [user, setUser] = useState<any>(null)
   const [tracking, setTracking] = useState(false)
   const [emergencyData, setEmergencyData] = useState<any>(null)
+  const [hazards, setHazards] = useState<any[]>([])
+  const [normalRoute, setNormalRoute] = useState<any>(null)
+  const previousEmergencyRef = useRef(false)
   const [connectedZone, setConnectedZone] = useState("Scanning...")
   const [escaped, setEscaped] = useState(false)
   const [helpSent, setHelpSent] = useState(false)
+  const [pushEnabled, setPushEnabled] = useState(false)
+  const [pushError, setPushError] = useState("")
   const router = useRouter()
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
 
@@ -29,29 +34,43 @@ export default function Dashboard() {
     const u = JSON.parse(stored)
     setUser(u)
     setTracking(true)
+
+    const MAIN_SERVER_URL = process.env.NEXT_PUBLIC_ADMIN_URL || `http://${window.location.hostname}:3000`
+    void fetch(`${MAIN_SERVER_URL}/api/users/trapped`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(u),
+    }).catch(() => undefined)
   }, [router])
 
   useEffect(() => {
     if (!tracking || !user) return
 
     const pingLocation = async () => {
-      const zones = ["Main Hall", "Corridor", "Office Wing A", "Conference Room A", "Conference Room B", "Office Wing B", "Server Room"]
-      const simulatedZone = zones[Math.floor(Math.random() * zones.length)]
-      setConnectedZone(simulatedZone)
+      const zone = user.lastZone || "Main Hall"
+      setConnectedZone(zone)
       try {
         const res = await fetch(`${MAIN_SERVER_URL}/api/users/location`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           cache: "no-store",
-          body: JSON.stringify({ userId: user.id, name: user.name, zone: simulatedZone, timestamp: new Date().toISOString() })
+          body: JSON.stringify({ userId: user.id, name: user.name, zone, timestamp: new Date().toISOString() })
         })
         if (res.ok) {
           const data = await res.json()
+          setHazards(data?.hazards || [])
+          setNormalRoute(data?.guidance || null)
           if (data?.emergency && data?.guidance && !escaped) {
             setEmergencyData(data.guidance)
+            if (!previousEmergencyRef.current && typeof window !== "undefined" && "Notification" in window) {
+              if (Notification.permission === "granted") {
+                new Notification("Evacuation alert", { body: "Hazard detected. Follow the route shown in EvacGuide." })
+              }
+            }
           } else if (!data?.emergency) {
             setEmergencyData(null)
           }
+          previousEmergencyRef.current = Boolean(data?.emergency)
         }
       } catch (err) { console.error("Ping failed", err) }
     }
@@ -60,6 +79,46 @@ export default function Dashboard() {
     intervalRef.current = setInterval(pingLocation, 5000)
     return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
   }, [tracking, user, escaped, MAIN_SERVER_URL])
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => undefined)
+    }
+  }, [])
+
+  async function enablePushNotifications() {
+    setPushError("")
+    try {
+      if (!window.isSecureContext && window.location.hostname !== "localhost") {
+        throw new Error("Phone notifications require an HTTPS address.")
+      }
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        throw new Error("This browser does not support push notifications.")
+      }
+      const permission = await Notification.requestPermission()
+      if (permission !== "granted") throw new Error("Notification permission was not allowed.")
+
+      const registration = await navigator.serviceWorker.register("/sw.js")
+      const vapidResponse = await fetch(`${MAIN_SERVER_URL}/api/vapid`)
+      if (!vapidResponse.ok) throw new Error("Notification service is not configured.")
+      const vapid = await vapidResponse.json()
+      if (!vapid.publicKey) throw new Error("Notification key is unavailable.")
+      const existing = await registration.pushManager.getSubscription()
+      const subscription = existing || await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
+      })
+      const saveResponse = await fetch(`${MAIN_SERVER_URL}/api/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription),
+      })
+      if (!saveResponse.ok) throw new Error("The server could not save this phone.")
+      setPushEnabled(true)
+    } catch (error) {
+      setPushError(error instanceof Error ? error.message : "Notifications could not be enabled.")
+    }
+  }
 
   async function handleEscape() {
     if (!user) return
@@ -130,12 +189,34 @@ export default function Dashboard() {
       </header>
 
       <main className="flex-1 p-4">
+        {!pushEnabled && !escaped && (
+          <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-900">
+            <p className="text-sm font-semibold">Enable emergency notifications</p>
+            <p className="mt-1 text-xs">Allow alerts and vibration even when this app is not open.</p>
+            <button onClick={enablePushNotifications} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white">
+              Enable Notifications
+            </button>
+            {pushError && <p className="mt-2 text-xs font-medium text-red-700">{pushError}</p>}
+          </div>
+        )}
+        {hazards.length > 0 && !emergencyData && (
+          <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 shadow-sm">
+            <BellRing className="mt-0.5 h-5 w-5 flex-shrink-0" />
+            <div>
+              <p className="font-bold">Hazard detected</p>
+              <p className="mt-1 text-sm">Open the route below and follow it immediately.</p>
+            </div>
+          </div>
+        )}
         {emergencyData ? (
           /* EMERGENCY ROUTE GUIDANCE SCREEN */
           <div className="flex flex-col gap-5">
             <div className="rounded-2xl bg-red-600 p-5 text-center text-white shadow-xl">
               <h2 className="mb-1 text-2xl font-black uppercase tracking-widest">Evacuate Now!</h2>
               <p className="text-sm opacity-90">You are in <strong>{connectedZone}</strong>. Follow the steps below immediately.</p>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide opacity-90">
+                {hazards.map((hazard) => `${hazard.type} ${hazard.status} in ${hazard.zone}`).join(" • ")}
+              </p>
             </div>
 
             <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -193,6 +274,23 @@ export default function Dashboard() {
             </p>
             <p className="mt-3 text-xs text-gray-400 text-center max-w-[240px]">If an emergency occurs, full route guidance will appear on this screen automatically.</p>
 
+            {normalRoute && (
+              <div className="mt-6 w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-4 text-left shadow-sm">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-emerald-700">
+                  <Route className="h-4 w-4" /> Normal exit route: {normalRoute.exitLabel}
+                  <span className="ml-auto text-xs font-normal text-gray-400">{normalRoute.distance}</span>
+                </h3>
+                <div className="mt-3 flex flex-col gap-2">
+                  {normalRoute.steps?.map((step: any, index: number) => (
+                    <div key={step.id || index} className="flex gap-2 rounded-lg bg-emerald-50 p-2 text-sm text-gray-700">
+                      <span>{DIRECTION_ICONS[step.direction] || "➡️"}</span>
+                      <span>{step.instruction}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               onClick={() => { localStorage.removeItem("evacUser"); router.push("/") }}
               className="mt-10 text-sm text-gray-400 underline decoration-gray-300 underline-offset-4"
@@ -204,4 +302,10 @@ export default function Dashboard() {
       </main>
     </div>
   )
+}
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - base64String.length % 4) % 4)
+  const rawData = window.atob((base64String + padding).replace(/-/g, "+").replace(/_/g, "/"))
+  return Uint8Array.from(rawData, (character) => character.charCodeAt(0))
 }
