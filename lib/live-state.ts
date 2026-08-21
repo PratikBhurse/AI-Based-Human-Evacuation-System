@@ -12,6 +12,7 @@
 import { clone, BUILDING_ZONES, EXITS, SENSORS, ALERTS, SENSOR_HISTORY } from "./simulation-data"
 import type { Zone, Exit, Sensor, Alert, EvacuationPath } from "./simulation-data"
 import { calculateEvacuationPaths } from "./astar"
+import { sendPushNotification } from "./push-server"
 
 export interface SensorReading {
   sensorId: string
@@ -85,8 +86,12 @@ function timestamp(): string {
   })
 }
 
-function generateGuidance(zones: Zone[], paths: EvacuationPath[]): GuidanceTarget {
-  const rec = paths.find((p) => p.status === "recommended") ?? paths.find((p) => p.status === "alternative")
+function generateGuidance(zones: Zone[], paths: EvacuationPath[], fromZone?: string): GuidanceTarget {
+  const rec =
+    paths.find((p) => p.from === fromZone && p.status === "recommended") ??
+    paths.find((p) => p.from === fromZone && p.status === "alternative") ??
+    paths.find((p) => p.status === "recommended") ??
+    paths.find((p) => p.status === "alternative")
 
   if (!rec || rec.nodes.length < 2) {
     const safeZones = zones.filter((z) => z.status === "safe")
@@ -129,6 +134,24 @@ function generateGuidance(zones: Zone[], paths: EvacuationPath[]): GuidanceTarge
     steps.push({ id: stepId++, instruction, distance: `${Math.round(dist)}m`, direction })
   }
   return { exitLabel: rec.to, distance: `${Math.round(totalDist)}m`, steps }
+}
+
+export function getGuidanceForZone(zoneName: string): GuidanceTarget {
+  const state = getLiveState()
+  return generateGuidance(state.zones, state.paths, zoneName)
+}
+
+export function getActiveHazards(): { type: string; value: number; unit: string; zone: string; status: "warning" | "danger" }[] {
+  const state = getLiveState()
+  return state.sensors
+    .filter((sensor) => sensor.status === "warning" || sensor.status === "danger")
+    .map((sensor) => ({
+      type: sensor.type,
+      value: sensor.value,
+      unit: sensor.unit,
+      zone: sensor.zone,
+      status: sensor.status,
+    }))
 }
 
 // --------------------------------------------------------------------------
@@ -199,6 +222,10 @@ export function updateSensorReading(reading: SensorReading): Sensor | null {
         sensorId: reading.sensorId,
         zone: zone.name,
       })
+      void sendPushNotification(
+        zone.status === "danger" ? "Critical evacuation alert" : "Hazard warning",
+        `${zone.name} reports a ${zone.status} hazard. Follow the evacuation guidance now.`,
+      )
     }
   }
 

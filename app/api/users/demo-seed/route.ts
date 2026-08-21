@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { registeredUsers } from "@/lib/user-store"
+import { hasAdminSession } from "@/lib/security-config"
 
 // The 7 zones from simulation-data.ts
 const ZONES = ["Main Hall", "Conference Room A", "Conference Room B", "Corridor", "Office Wing A", "Office Wing B", "Server Room"]
@@ -28,7 +29,11 @@ const DEMO_NAMES = [
 ]
 
 // POST /api/users/demo-seed — seeds 100 demo users
-export async function POST() {
+export async function POST(req: Request) {
+  if (!hasAdminSession(req)) {
+    return NextResponse.json({ error: "Admin authentication required" }, { status: 401 })
+  }
+
   let count = 0
   for (let i = 0; i < 100; i++) {
     const name = DEMO_NAMES[i] ?? `Demo User ${i + 1}`
@@ -52,7 +57,11 @@ export async function POST() {
 }
 
 // DELETE /api/users/demo-seed — removes all demo users
-export async function DELETE() {
+export async function DELETE(req: Request) {
+  if (!hasAdminSession(req)) {
+    return NextResponse.json({ error: "Admin authentication required" }, { status: 401 })
+  }
+
   let removed = 0
   for (const [id, user] of registeredUsers.entries()) {
     if (user.isDemo) {

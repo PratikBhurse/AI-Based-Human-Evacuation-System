@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
+import { getAdminSessionSecret } from "@/lib/security-config"
 
 // Routes that are protected — only admin can access
 const ADMIN_ROUTES = ["/"]
@@ -25,7 +26,8 @@ export function middleware(request: NextRequest) {
   // Protect dashboard root – only admin sessions allowed
   if (ADMIN_ROUTES.some((route) => pathname === route)) {
     const session = request.cookies.get(ADMIN_COOKIE)
-    if (!session || session.value !== process.env.ADMIN_SESSION_SECRET) {
+    const sessionSecret = getAdminSessionSecret()
+    if (!sessionSecret || !session || session.value !== sessionSecret) {
       const loginUrl = new URL("/admin/login", request.url)
       loginUrl.searchParams.set("from", pathname)
       return NextResponse.redirect(loginUrl)

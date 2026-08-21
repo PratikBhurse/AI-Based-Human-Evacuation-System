@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { getLiveState, updateSensorReading } from "@/lib/live-state"
+import { getSensorApiKey } from "@/lib/security-config"
 
 /**
  * GET /api/sensors
@@ -28,9 +29,9 @@ export async function GET() {
 export async function POST(req: Request) {
   // Authenticate the hardware sensor using an API key
   const apiKey = req.headers.get("x-api-key")
-  const expectedKey = process.env.SENSOR_API_KEY || "sensor-secret-key"
+  const expectedKey = getSensorApiKey()
 
-  if (apiKey !== expectedKey) {
+  if (!expectedKey || !apiKey || apiKey !== expectedKey) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -38,14 +39,24 @@ export async function POST(req: Request) {
     const body = await req.json()
     const { sensorId, type, value, zone } = body
 
-    if (!sensorId || value === undefined || !type) {
+    if (
+      typeof sensorId !== "string" ||
+      !sensorId.trim() ||
+      !["smoke", "temperature", "gas", "flame"].includes(type) ||
+      typeof value !== "number" ||
+      !Number.isFinite(value) ||
+      (zone !== undefined && typeof zone !== "string")
+    ) {
       return NextResponse.json(
-        { error: "sensorId, type, and value are required" },
+        { error: "sensorId, type, and finite numeric value are required" },
         { status: 400 }
       )
     }
 
     const updated = updateSensorReading({ sensorId, type, value, zone })
+    if (!updated) {
+      return NextResponse.json({ error: "Unknown sensorId" }, { status: 404 })
+    }
     return NextResponse.json({ success: true, sensor: updated })
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 })

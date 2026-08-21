@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server"
+import { getAdminPassword, getAdminSessionSecret, getAdminUsername } from "@/lib/security-config"
 
 export async function POST(req: Request) {
   try {
     const { username, password } = await req.json()
 
-    const validUser = process.env.ADMIN_USERNAME || "admin"
-    const validPass = process.env.ADMIN_PASSWORD || "admin123"
-    const sessionSecret = process.env.ADMIN_SESSION_SECRET || "evacsys-secret-2024"
+    const validUser = getAdminUsername()
+    const validPass = getAdminPassword()
+    const sessionSecret = getAdminSessionSecret()
+
+    if (!validUser || !validPass || !sessionSecret) {
+      return NextResponse.json({ error: "Admin authentication is not configured" }, { status: 503 })
+    }
 
     if (username !== validUser || password !== validPass) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })

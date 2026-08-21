@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { promises as fs } from "fs"
 import path from "path"
+import { withCors } from "@/lib/cors"
 
 const DB = path.join(process.cwd(), "data", "subscriptions.json")
 
@@ -20,16 +21,24 @@ async function writeSubs(s: any[]) {
 export async function POST(req: Request) {
   try {
     const body = await req.json()
+    if (!body?.endpoint || !body?.keys?.p256dh || !body?.keys?.auth) {
+      return withCors(NextResponse.json({ error: "Invalid push subscription" }, { status: 400 }))
+    }
     const subs = await readSubs()
-    subs.push(body)
-    await writeSubs(subs)
-    return NextResponse.json({ ok: true })
+    const nextSubs = subs.filter((subscription: any) => subscription.endpoint !== body.endpoint)
+    nextSubs.push(body)
+    await writeSubs(nextSubs)
+    return withCors(NextResponse.json({ ok: true }))
   } catch (e) {
-    return NextResponse.json({ error: "failed" }, { status: 500 })
+    return withCors(NextResponse.json({ error: "failed" }, { status: 500 }))
   }
+}
+
+export function OPTIONS() {
+  return withCors(new NextResponse(null, { status: 204 }))
 }
 
 export async function GET() {
   const subs = await readSubs()
-  return NextResponse.json(subs)
+  return withCors(NextResponse.json(subs))
 }

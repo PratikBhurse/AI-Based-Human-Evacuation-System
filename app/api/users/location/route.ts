@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { getLiveState } from "@/lib/live-state"
+import { getActiveHazards, getGuidanceForZone, getLiveState } from "@/lib/live-state"
 import { registeredUsers } from "@/lib/user-store"
 
 export async function POST(req: Request) {
@@ -31,7 +31,9 @@ export async function POST(req: Request) {
 
     // Check if the building is in an emergency state
     const state = getLiveState()
-    const isEmergency = state.zones.some((z) => z.status === "danger" || z.status === "warning")
+    const hazards = getActiveHazards()
+    const isEmergency = hazards.length > 0
+    const guidance = getGuidanceForZone(zone)
 
     if (isEmergency) {
       // Provide the user with the most up-to-date guidance target.
@@ -40,11 +42,12 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         emergency: true,
-        guidance: state.guidanceTarget
+        hazards,
+        guidance
       })
     }
 
-    return NextResponse.json({ success: true, emergency: false })
+    return NextResponse.json({ success: true, emergency: false, hazards: [], guidance })
   } catch (err) {
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 })
   }

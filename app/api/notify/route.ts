@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       try {
         await webpush.sendNotification(s, payload)
         results.push({ ok: true })
-      } catch (err: any) {
+      } catch (err) {
         results.push({ ok: false, error: err?.message })
       }
     }
