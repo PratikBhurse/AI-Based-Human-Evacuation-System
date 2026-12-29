@@ -4,27 +4,24 @@ An AI-powered emergency evacuation monitoring & guidance platform utilizing **re
 
 ---
 
-## 🚀 Quick Start & How to Run (Fixing Command Issues)
+## 🚀 Quick Start — Run Both Apps
 
-### 1. Root Project — Admin Security Dashboard (Port 3000)
-To run the main Admin Dashboard:
+Start the apps in **two separate terminals** so both stay running at the same time.
+
+### Terminal 1: Admin Dashboard (Port 3000)
+From the repository root:
 ```bash
-# Option A: Standard Next.js dev server (Port 3000)
 npm run dev
-
-# Option B: Run on custom port (e.g. 3000)
-npx next dev -p 3000
 ```
-> ⚠️ **Why commands fail:** Running `pnpm dev -- port 3001` or `npm run dev --port 3001` fails because the port flag `-p` or `--port` is missing or passed incorrectly. Use `-p 3001` (e.g., `npx next dev -p 3001` or `npm run dev -- -p 3001`).
+Open [http://localhost:3000](http://localhost:3000).
 
-### 2. User App — Mobile Evacuee Interface (Port 3001)
-To run the user-facing mobile evacuation app:
+### Terminal 2: User App (Port 3001)
+From the repository root:
 ```bash
 cd user-app
-npm run dev -- -p 3001
-# OR
-npx next dev -p 3001
+npm run dev
 ```
+Open [http://localhost:3001](http://localhost:3001). The user app's dev command uses port 3001 by default, so it won't conflict with the admin dashboard.
 
 ---
 
